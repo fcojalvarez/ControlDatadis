@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 
 import type { ContractDetail, DistributorError, MaxPowerRaw, ReactiveRow } from '@/api/datadis';
-import { toYearMonth } from '@/api/datadis';
+import { DatadisError, toYearMonth } from '@/api/datadis';
 import { useSession } from '@/context/session';
 import { DAY, HOUR, useCachedQuery } from '@/hooks/use-cached-query';
 
@@ -106,22 +106,42 @@ export function useMaxPower(supply: SupplyRef) {
   );
 }
 
-/** Energía reactiva de los últimos 12 meses (clave sin fechas, como las potencias máximas) */
+/**
+ * Energía reactiva de los últimos 12 meses CERRADOS (la del mes en curso aún no está publicada y
+ * algunas distribuidoras rechazan la consulta entera si lo incluye). Se pide como las potencias
+ * máximas: en bloque y, si falla, mes a mes, para que un mes malo no deje sin nada.
+ * Si Datadis no tiene reactiva para el suministro (lo normal en viviendas), se recuerda una semana.
+ */
 export function useReactive(supply: SupplyRef) {
   const { client, settings, username } = useSession();
   const nif = settings.activeNif ?? undefined;
-  const { start, end } = useMemo(() => rangeMonths('12m', supply), [supply]);
-  return useCachedQuery<{ rows: ReactiveRow[]; code?: string; codeDesc?: string; errors: DistributorError[] }>(
+  const { start, end } = useMemo(() => {
+    const r = rangeMonths('12m', supply);
+    const lastClosed = new Date(r.end.getFullYear(), r.end.getMonth() - 1, 1);
+    return { start: new Date(lastClosed.getFullYear(), lastClosed.getMonth() - 11, 1), end: lastClosed };
+  }, [supply]);
+  return useCachedQuery<{ rows: ReactiveRow[]; code?: string; codeDesc?: string; errors: DistributorError[]; unavailable?: boolean }>(
     `react:${username}:${nif ?? 'me'}:${supply.cups}:12m`,
-    () =>
-      client.getReactive({
-        cups: supply.cups,
-        distributorCode: supply.distributorCode,
-        startDate: toYearMonth(start),
-        endDate: toYearMonth(end),
-        authorizedNif: nif,
-      }),
-    ttlFor(end),
-    { isEmpty: (d) => !d.rows.length },
+    async () => {
+      let code: string | undefined;
+      let codeDesc: string | undefined;
+      try {
+        const r = await fetchRanged(start, end, async (s, e) => {
+          const x = await client.getReactive({ cups: supply.cups, distributorCode: supply.distributorCode, startDate: s, endDate: e, authorizedNif: nif });
+          code = code ?? x.code;
+          codeDesc = codeDesc ?? x.codeDesc;
+          return { rows: x.rows, errors: x.errors };
+        });
+        // Datadis repite meses si los bloques se solapan: uno por mes
+        const byMonth = new Map(r.rows.map((row) => [String(row.date), row]));
+        return { rows: [...byMonth.values()].sort((a, b) => (String(a.date) < String(b.date) ? -1 : 1)), code, codeDesc, errors: r.errors };
+      } catch (e) {
+        // Consulta repetida o límite: que lo gestione la caché (se reintenta más tarde)
+        if (e instanceof DatadisError && (e.repeated || e.rateLimited)) throw e;
+        // Cualquier otro fallo en todos los meses: Datadis no tiene reactiva para este suministro
+        return { rows: [], code, codeDesc: codeDesc ?? (e instanceof Error ? e.message : undefined), errors: [], unavailable: true };
+      }
+    },
+    7 * DAY,
   );
 }

@@ -38,7 +38,11 @@ export function ReactiveSection({ supply }: { supply: SupplyRef }) {
       right={rows.length ? <T variant="small" style={{ fontWeight: '700', color: c.text }}>{fmtNum(total, 0)} kVArh</T> : undefined}>
       {q.loading && !q.data ? <InlineLoading text="Cargando…" /> : null}
       <SavedDataNotice hasData={!!q.data} error={q.error} stale={q.stale} ts={q.updatedAt} onRetry={q.refresh} />
-      {q.data && rows.length === 0 ? <T variant="small">{q.data.codeDesc ? `Sin datos: ${q.data.codeDesc}` : 'Sin datos (lo normal en una vivienda).'}</T> : null}
+      {q.data && rows.length === 0 ? (
+        <T variant="small">
+          Datadis no publica energía reactiva para este suministro. Es lo normal en viviendas: con menos de 15 kW contratados no se factura.
+        </T>
+      ) : null}
       {rows.length > 0 && (
         <Disclosure title="Ver por mes">
           <BarChart

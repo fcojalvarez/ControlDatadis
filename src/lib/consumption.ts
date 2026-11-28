@@ -59,7 +59,9 @@ export function normalize(rows: CompactReading[], intervalMin: number): Reading[
     }
   }
   for (const [date, time, kwh, real, surplus, generation, selfConsumption] of rows) {
-    const id = `${date} ${time}`;
+    // Solo se descartan filas idénticas: el día del cambio de hora de octubre (25 h) puede traer
+    // dos veces la misma hora con consumos distintos, y las dos cuentan
+    const id = `${date} ${time} ${kwh}`;
     if (seen.has(id)) continue;
     seen.add(id);
     const end = parseDateTime(date, time);
