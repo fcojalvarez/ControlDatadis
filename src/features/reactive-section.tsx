@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 
 import type { ReactiveRow } from '@/api/datadis';
 import { BarChart } from '@/components/bar-chart';
-import { Card, DataTable, Disclosure, InlineLoading, SavedDataNotice, T } from '@/components/ui';
+import { Card, DataTable, Disclosure, SavedDataNotice, T } from '@/components/ui';
 import { useTheme } from '@/hooks/use-theme';
 import { fmtMonthLong, fmtMonthShort, fmtNum } from '@/lib/format';
 
@@ -31,18 +31,14 @@ export function ReactiveSection({ supply }: { supply: SupplyRef }) {
   const num = (v: unknown) => (v === null || v === undefined || v === '' ? 0 : Number(v));
 
   const total = rows.reduce((a, r) => a + columns.reduce((b, k) => b + num(r[k]), 0), 0);
+  // Solo se muestra si Datadis tiene reactiva para este suministro (en viviendas casi nunca)
+  if (!rows.length) return null;
   return (
     <Card
       title="Energía reactiva"
       info="La energía reactiva (kVArh) la generan motores y equipos con bobinas. Solo se factura en suministros de más de 15 kW cuando supera el 33 % de la activa. En la mayoría de viviendas no se publica o es cero."
       right={rows.length ? <T variant="small" style={{ fontWeight: '700', color: c.text }}>{fmtNum(total, 0)} kVArh</T> : undefined}>
-      {q.loading && !q.data ? <InlineLoading text="Cargando…" /> : null}
       <SavedDataNotice hasData={!!q.data} error={q.error} stale={q.stale} ts={q.updatedAt} onRetry={q.refresh} />
-      {q.data && rows.length === 0 ? (
-        <T variant="small">
-          Datadis no publica energía reactiva para este suministro. Es lo normal en viviendas: con menos de 15 kW contratados no se factura.
-        </T>
-      ) : null}
       {rows.length > 0 && (
         <Disclosure title="Ver por mes">
           <BarChart
